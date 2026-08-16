@@ -1,0 +1,126 @@
+/* =============================================================
+   CHAT ARCADE — shared overlay styling
+   Transparent background: designed for an OBS Browser Source.
+   ============================================================= */
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800;900&display=swap');
+
+:root {
+  --ca-font: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+  --ca-ink: #ffffff;
+  --ca-accent: #7c5cff;
+  --ca-accent-2: #00e5c0;
+  --ca-warn: #ff4d6d;
+  --ca-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 6px 22px rgba(0, 0, 0, .45);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--ca-font);
+  color: var(--ca-ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: none;
+}
+
+/* Solid preview backdrop — only outside OBS, so you can see the art. */
+body.ca-preview {
+  background:
+    radial-gradient(120% 90% at 50% 0%, #241d4a 0%, #0e0b1d 60%, #07060f 100%);
+  cursor: default;
+}
+
+.ca-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+
+/* ---------- text treatment used across widgets ------------- */
+.ca-title {
+  font-weight: 900;
+  letter-spacing: .02em;
+  text-shadow: var(--ca-shadow);
+}
+.ca-outline {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 6px rgba(6, 4, 16, .85);
+}
+
+/* ---------- status pill ------------------------------------ */
+.ca-status {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 9998;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  color: #dfe4ff;
+  background: rgba(12, 10, 26, .82);
+  border: 1px solid rgba(255, 255, 255, .14);
+  backdrop-filter: blur(6px);
+  transition: opacity .5s ease, transform .5s ease;
+}
+.ca-status[data-kind="ok"] { color: #8dffdc; border-color: rgba(0, 229, 192, .4); }
+.ca-status[data-kind="err"] { color: #ffb3c0; border-color: rgba(255, 77, 109, .45); }
+.ca-status.ca-hide { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+/* ---------- demo watermark (never shipped to buyers) -------- */
+.ca-watermark {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.05;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(10, 8, 22, .55);
+  border: 1px solid rgba(255, 255, 255, .12);
+  pointer-events: none;
+}
+.ca-watermark b { font-size: 15px; font-weight: 900; letter-spacing: .16em; }
+.ca-watermark span { font-size: 11px; opacity: .65; letter-spacing: .08em; }
+
+/* ---------- reusable panel --------------------------------- */
+.ca-panel {
+  background: linear-gradient(180deg, rgba(24, 19, 48, .92), rgba(12, 9, 26, .92));
+  border: 2px solid rgba(255, 255, 255, .10);
+  border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .5);
+}
+
+.ca-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .09);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+@keyframes ca-pop {
+  0% { transform: scale(.4); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes ca-float-up {
+  0% { transform: translateY(0) scale(.8); opacity: 0; }
+  20% { opacity: 1; transform: translateY(-14px) scale(1.1); }
+  100% { transform: translateY(-90px) scale(1); opacity: 0; }
+}
+@keyframes ca-shake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-7px, 3px); }
+  50% { transform: translate(6px, -4px); }
+  75% { transform: translate(-4px, -2px); }
+}

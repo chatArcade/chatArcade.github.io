@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat Arcade — Chat Canvas</title>
+<link rel="stylesheet" href="../core/chatarcade.css?v=1.1.2">
+<style>
+  #wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: 14px; }
+  .cc-head { display: flex; align-items: center; gap: 14px; }
+  .cc-head h1 { margin: 0; font-size: 30px; font-weight: 900; letter-spacing: .06em;
+                text-shadow: var(--ca-shadow); }
+  #board { position: relative; box-shadow: 0 20px 50px rgba(0,0,0,.55);
+           border: 3px solid rgba(255,255,255,.16); border-radius: 8px; background: #0d0a1c; }
+  canvas { display: block; border-radius: 5px; image-rendering: pixelated; }
+  .cc-ping { position: absolute; border: 2px solid #fff; border-radius: 3px;
+             pointer-events: none; animation: cc-ping .7s ease-out forwards; }
+  @keyframes cc-ping { from { opacity: 1; transform: scale(1.9); } to { opacity: 0; transform: scale(1); } }
+
+  .cc-palette { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; max-width: 90%; }
+  .cc-sw { display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 3px;
+           background: rgba(10,8,22,.7); border-radius: 999px; font-size: 13px; font-weight: 700;
+           border: 1px solid rgba(255,255,255,.09); }
+  .cc-sw i { width: 15px; height: 15px; border-radius: 4px; display: block;
+             border: 1px solid rgba(0,0,0,.4); }
+  .cc-hint { font-size: 19px; font-weight: 700; text-shadow: var(--ca-shadow); opacity: .92; }
+  .cc-hint b { color: var(--ca-accent-2); }
+  /* A malformed !place flashes the syntax instead of failing silently. */
+  .cc-hint.nudge { animation: cc-nudge 1.1s ease; }
+  @keyframes cc-nudge {
+    0%, 100% { transform: scale(1); opacity: .92; }
+    12%      { transform: scale(1.14); opacity: 1; }
+    30%      { transform: scale(1.06); }
+    60%      { transform: scale(1.08); opacity: 1; }
+  }
+  .cc-hint.nudge b { color: #ffd83b; }
+  /* Four lines, capped width: at 1280x720 a taller feed reaches the
+     bottom-left corner of the board. */
+  .cc-feed { position: absolute; left: 26px; bottom: 26px; font-size: 14px; opacity: .75;
+             display: flex; flex-direction: column-reverse; gap: 3px;
+             max-height: 88px; max-width: 240px; overflow: hidden; }
+  .cc-feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="cc-head">
+    <h1>CHAT CANVAS</h1>
+    <div class="ca-chip" id="pxCount">0 pixels</div>
+  </div>
+  <div id="board"><canvas id="cv"></canvas></div>
+  <div class="cc-hint">Type <b><span id="cmdHint">!place</span> B7 red</b> in chat to paint a pixel</div>
+  <div class="cc-palette" id="palette"></div>
+</div>
+<div class="cc-feed" id="feed"></div>
+
+<script src="../core/chatarcade.js?v=1.1.2"></script>
+<script>
+/* ----------------------------------------------------------
+   CHAT CANVAS  —  r/place on your stream
+   Viewers paint one pixel at a time on a shared grid.
+   The drawing survives a refresh (saved in local storage).
+
+   Options:
+     ?channel=yourname     required
+     &cmd=!place           paint command            (default !place)
+     &cols=32 &rows=18     grid size                (default 32x18)
+     &px=26                pixel size in screen px  (default 26)
+     &cd=10                per-viewer cooldown (s)  (default 10)
+     &save=1               remember the drawing     (default on)
+     &feed=1               show a live paint feed   (default on)
+     &grid=1               show grid lines          (default on)
+   Streamer keys: press C to clear the canvas, S to save a PNG.
+   ---------------------------------------------------------- */
+var CMD  = CA.opt('cmd', '!place').toLowerCase();
+var COLS = Math.round(CA.num('cols', 32));
+var ROWS = Math.round(CA.num('rows', 18));
+var PX   = CA.num('px', 26);
+var CD   = CA.num('cd', 10);
+var SAVE = CA.bool('save', true);
+var GRID = CA.bool('grid', true);
+if (!CA.bool('feed', true)) document.getElementById('feed').style.display = 'none';
+document.getElementById('cmdHint').textContent = CMD;
+
+var COLORS = {
+  black: '#101018', white: '#f7f7ff', red: '#ff3b3b', orange: '#ff8a1f',
+  yellow: '#ffd83b', green: '#3ddc60', teal: '#00e5c0', blue: '#3b7bff',
+  purple: '#a05bff', pink: '#ff5fbf', brown: '#8a5a34', grey: '#8a8aa0'
+};
+var ALIASES = { gray: 'grey', cyan: 'teal', lime: 'green', violet: 'purple', magenta: 'pink' };
+
+var cv = document.getElementById('cv');
+var ctx = cv.getContext('2d');
+cv.width = COLS; cv.height = ROWS;
+cv.style.width = (COLS * PX) + 'px';
+cv.style.height = (ROWS * PX) + 'px';
+
+var KEY = 'ca-canvas-' + CA.channel + '-' + COLS + 'x' + ROWS;
+var cells = new Array(COLS * ROWS).fill(null);
+var painted = 0;
+
+function drawAll() {
+  ctx.clearRect(0, 0, COLS, ROWS);
+  for (var i = 0; i < cells.length; i++) {
+    if (!cells[i]) continue;
+    ctx.fillStyle = cells[i];
+    ctx.fillRect(i % COLS, (i / COLS) | 0, 1, 1);
+  }
+}
+
+function persist() {
+  if (!SAVE) return;
+  try { localStorage.setItem(KEY, JSON.stringify({ c: cells, n: painted })); } catch (e) {}
+}
+function restore() {
+  if (!SAVE) return;
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    var d = JSON.parse(raw);
+    if (d && d.c && d.c.length === cells.length) { cells = d.c; painted = d.n || 0; }
+  } catch (e) {}
+}
+
+/* grid lines are drawn with CSS so the canvas stays pure pixels */
+if (GRID) {
+  document.getElementById('board').style.backgroundImage =
+    'linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px),' +
+    'linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px)';
+  document.getElementById('board').style.backgroundSize = PX + 'px ' + PX + 'px';
+}
+
+/* ---- palette legend --------------------------------------- */
+var pal = document.getElementById('palette');
+Object.keys(COLORS).forEach(function (name) {
+  var s = CA.el('div', 'cc-sw', pal);
+  s.innerHTML = '<i style="background:' + COLORS[name] + '"></i>' + name;
+});
+
+/* ---- coordinate parsing: "B7", "b7", "2,7" ---------------- */
+function parseCoord(tok) {
+  if (!tok) return null;
+  tok = tok.trim().toLowerCase();
+  var m = tok.match(/^([a-z]+)\s*(\d+)$/);
+  if (m) {
+    var col = 0;
+    for (var i = 0; i < m[1].length; i++) col = col * 26 + (m[1].charCodeAt(i) - 96);
+    return { x: col - 1, y: parseInt(m[2], 10) - 1 };
+  }
+  m = tok.match(/^(\d+)[,;x ](\d+)$/);
+  if (m) return { x: parseInt(m[1], 10) - 1, y: parseInt(m[2], 10) - 1 };
+  return null;
+}
+
+function colorOf(tok) {
+  if (!tok) return null;
+  tok = tok.trim().toLowerCase();
+  if (ALIASES[tok]) tok = ALIASES[tok];
+  if (COLORS[tok]) return COLORS[tok];
+  if (/^#[0-9a-f]{6}$/.test(tok)) return tok;
+  if (/^#[0-9a-f]{3}$/.test(tok)) return tok;
+  return null;
+}
+
+var feed = document.getElementById('feed');
+function pushFeed(user, coord, color) {
+  var d = CA.el('div', null, feed);
+  d.innerHTML = '<b style="color:' + color + '">■</b> ' + CA.esc(user) + ' → ' + coord.toUpperCase();
+  while (feed.children.length > 4) feed.removeChild(feed.firstChild);
+  setTimeout(function () { d.remove(); }, 12000);
+}
+
+function ping(x, y) {
+  var p = CA.el('div', 'cc-ping', document.getElementById('board'));
+  p.style.left = (x * PX) + 'px';
+  p.style.top = (y * PX) + 'px';
+  p.style.width = PX + 'px';
+  p.style.height = PX + 'px';
+  setTimeout(function () { p.remove(); }, 750);
+}
+
+var canPaint = CA.cooldown(CD);
+
+/* Someone typed the command but got the arguments wrong. Say so once —
+   throttled, so a troll can't turn the hint into a strobe light. */
+var hintEl = document.querySelector('.cc-hint');
+var lastNudge = 0;
+function nudge() {
+  var now = Date.now();
+  if (now - lastNudge < 3000) return;
+  lastNudge = now;
+  hintEl.classList.remove('nudge');
+  void hintEl.offsetWidth;
+  hintEl.classList.add('nudge');
+}
+
+CA.onCommand(CMD, function (m) {
+  var c = parseCoord(m.args[0]);
+  var col = colorOf(m.args[1]);
+  if (!c || !col) return nudge();
+  if (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS) return nudge();
+  if (!canPaint(m.userId)) return;
+
+  cells[c.y * COLS + c.x] = col;
+  painted++;
+  ctx.fillStyle = col;
+  ctx.fillRect(c.x, c.y, 1, 1);
+  ping(c.x, c.y);
+  pushFeed(m.user, m.args[0], col);
+  document.getElementById('pxCount').textContent = painted + ' pixels';
+  persist();
+});
+
+/* ---- streamer hotkeys ------------------------------------- */
+addEventListener('keydown', function (e) {
+  var k = e.key.toLowerCase();
+  if (k === 'c') { cells.fill(null); painted = 0; drawAll(); persist();
+                   document.getElementById('pxCount').textContent = '0 pixels'; }
+  if (k === 's') {
+    var a = document.createElement('a');
+    a.download = 'chat-canvas.png';
+    a.href = cv.toDataURL('image/png');
+    a.click();
+  }
+});
+
+restore();
+drawAll();
+document.getElementById('pxCount').textContent = painted + ' pixels';
+
+/* demo mode: chat paints random pixels */
+var letters = 'abcdefghijklmnopqrstuvwxyz';
+var names = Object.keys(COLORS);
+CA.demoScript(function () {
+  if (Math.random() < 0.85) {
+    var x = (Math.random() * COLS) | 0, y = ((Math.random() * ROWS) | 0) + 1;
+    return CMD + ' ' + letters[x % 26] + y + ' ' + CA.pick(names);
+  }
+  return CA.demoLine();
+});
+</script>
+</body>
+</html>

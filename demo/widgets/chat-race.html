@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat Arcade — Chat Race</title>
+<link rel="stylesheet" href="../core/chatarcade.css?v=1.1.2">
+<style>
+  #track { position: absolute; top: 30px; right: 40px; bottom: 30px; left: 40px; display: flex; flex-direction: column; gap: 6px; }
+
+  .cr-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 6px; }
+  .cr-head h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: .05em;
+                text-shadow: var(--ca-shadow); }
+  .cr-head .ca-chip { font-size: 16px; }
+  .cr-count { font-variant-numeric: tabular-nums; color: var(--ca-accent-2); }
+
+  .cr-lane { position: relative; height: 46px; border-radius: 10px; overflow: hidden;
+             background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
+             border: 1px solid rgba(255,255,255,.07); }
+  .cr-lane::after { content: ''; position: absolute; right: 46px; top: 0; bottom: 0; width: 6px;
+                    background: repeating-linear-gradient(45deg,#fff 0 6px,#111 6px 12px); opacity: .8; }
+
+  /* The name is pinned in its own column on the left, so it stays readable
+     and never spills out of the lane when the runner reaches the line. */
+  .cr-tag { position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+            width: 124px; font-size: 16px; font-weight: 700; white-space: nowrap;
+            overflow: hidden; text-overflow: ellipsis;
+            text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+
+  .cr-racer { position: absolute; top: 50%; transform: translateY(-50%);
+              transition: left .18s linear; }
+  .cr-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+               font-weight: 900; font-size: 15px; color: #0b0818;
+               box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+  .cr-racer.boost .cr-avatar { animation: ca-pop .3s ease; box-shadow: 0 0 18px var(--ca-accent-2); }
+
+  .cr-podium { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column;
+               align-items: center; justify-content: center; gap: 10px;
+               background: radial-gradient(60% 60% at 50% 50%, rgba(10,7,24,.86), rgba(10,7,24,.2)); }
+  .cr-podium h1 { margin: 0 0 6px; font-size: 76px; font-weight: 900;
+                  text-shadow: 0 0 40px var(--ca-accent), var(--ca-shadow);
+                  animation: ca-pop .5s ease-out both; }
+  .cr-podium .row { font-size: 30px; font-weight: 800; }
+  .cr-podium .row.p2 { font-size: 24px; opacity: .85; }
+  .cr-podium .row.p3 { font-size: 21px; opacity: .7; }
+</style>
+</head>
+<body>
+<div id="track">
+  <div class="cr-head">
+    <h1 id="title">CHAT RACE</h1>
+    <div class="ca-chip" id="sub">type <b style="color:var(--ca-accent-2);margin-left:4px" id="cmdHint">!race</b></div>
+    <div class="ca-chip cr-count" id="count">0 racers</div>
+  </div>
+  <div id="lanes"></div>
+</div>
+
+<script src="../core/chatarcade.js?v=1.1.2"></script>
+<script>
+/* ----------------------------------------------------------
+   CHAT RACE
+   Viewers type !race to enter. After the lobby timer the race
+   runs itself with random boosts. Top 3 podium at the end.
+
+   Options:
+     ?channel=yourname     required
+     &cmd=!race            join command            (default !race)
+     &lobby=25             seconds to join         (default 25)
+     &lanes=10             max racers shown        (default 10)
+     &speed=1              race speed multiplier   (default 1)
+     &auto=1               auto-restart after race (default on)
+   ---------------------------------------------------------- */
+var CMD   = CA.opt('cmd', '!race').toLowerCase();
+var LOBBY = CA.num('lobby', 25);
+var LANES = CA.num('lanes', 10);
+var SPEED = CA.num('speed', 1);
+var AUTO  = CA.bool('auto', true);
+
+var lanesEl = document.getElementById('lanes');
+var titleEl = document.getElementById('title');
+var countEl = document.getElementById('count');
+document.getElementById('cmdHint').textContent = CMD;
+
+var NAME_COL = 146;   // px reserved on the left for the runner's name
+var AVATAR = 34;
+var FINISH = 52;      // px from the right edge to the chequered line
+
+var STATE = 'idle';   // idle -> lobby -> racing -> results
+var racers = [];
+var lobbyEnds = 0;
+var EMOJI = ['🐢', '🐇', '🦊', '🐸', '🦖', '🐧', '🚀', '🛹', '🏎️', '🦆', '🐝', '👻'];
+
+function initials(name) {
+  return name.replace(/[^A-Za-z0-9À-ÿ]/g, '').slice(0, 2).toUpperCase() || '??';
+}
+
+function buildLanes() {
+  lanesEl.innerHTML = '';
+  racers.forEach(function (r) {
+    var lane = CA.el('div', 'cr-lane', lanesEl);
+    var tag = CA.el('div', 'cr-tag', lane);
+    tag.textContent = r.name;
+    tag.style.color = r.color;
+    var node = CA.el('div', 'cr-racer', lane);
+    var av = CA.el('div', 'cr-avatar', node);
+    av.style.background = r.color;
+    av.textContent = r.emoji || initials(r.name);
+    r.node = node;
+    r.lane = lane;
+    node.style.left = NAME_COL + 'px';
+  });
+  countEl.textContent = racers.length + (racers.length === 1 ? ' racer' : ' racers');
+}
+
+function join(m) {
+  if (STATE === 'racing' || STATE === 'results') return;
+  if (racers.some(function (r) { return r.id === m.userId; })) return;
+  if (racers.length >= LANES) return;
+
+  racers.push({
+    id: m.userId, name: m.user, color: m.color,
+    emoji: CA.pick(EMOJI), pos: 0, speed: CA.rand(0.55, 0.85)
+  });
+
+  if (STATE === 'idle') startLobby();
+  buildLanes();
+}
+
+function startLobby() {
+  STATE = 'lobby';
+  lobbyEnds = Date.now() + LOBBY * 1000;
+  tickLobby();
+}
+
+function tickLobby() {
+  if (STATE !== 'lobby') return;
+  var left = Math.ceil((lobbyEnds - Date.now()) / 1000);
+  titleEl.textContent = 'RACE STARTS IN ' + Math.max(0, left);
+  if (left <= 0) return startRace();
+  setTimeout(tickLobby, 250);
+}
+
+function startRace() {
+  if (racers.length < 2) { reset(); return; }
+  STATE = 'racing';
+  titleEl.textContent = 'GO!';
+  requestAnimationFrame(loop);
+}
+
+var finished = [];
+function loop() {
+  if (STATE !== 'racing') return;
+  var laneW = racers[0].lane.clientWidth - NAME_COL - FINISH - AVATAR;
+
+  racers.forEach(function (r) {
+    if (r.done) return;
+    if (Math.random() < 0.014) {
+      r.speed = CA.clamp(r.speed + CA.rand(-0.35, 0.55), 0.3, 1.9);
+      r.node.classList.add('boost');
+      setTimeout(function () { r.node.classList.remove('boost'); }, 320);
+    }
+    r.pos += r.speed * SPEED * 0.0028;
+    if (r.pos >= 1) {
+      r.pos = 1; r.done = true; finished.push(r);
+    }
+    r.node.style.left = (NAME_COL + r.pos * laneW) + 'px';
+  });
+
+  if (finished.length >= Math.min(3, racers.length) || finished.length === racers.length) {
+    return results();
+  }
+  requestAnimationFrame(loop);
+}
+
+function results() {
+  STATE = 'results';
+  titleEl.textContent = 'FINISH';
+  var p = CA.el('div', 'cr-podium', document.body);
+  var medals = ['🥇', '🥈', '🥉'];
+  p.innerHTML = '<h1>WINNER</h1>' + finished.slice(0, 3).map(function (r, i) {
+    return '<div class="row p' + (i + 1) + '">' + medals[i] + ' ' +
+      '<span style="color:' + r.color + '">' + CA.esc(r.name) + '</span></div>';
+  }).join('');
+  setTimeout(function () { p.remove(); reset(); }, 7000);
+}
+
+function reset() {
+  racers = []; finished = [];
+  lanesEl.innerHTML = '';
+  countEl.textContent = '0 racers';
+  titleEl.textContent = 'CHAT RACE';
+  STATE = 'idle';
+  if (!AUTO) CA.status('Race finished', 'ok');
+}
+
+CA.onCommand(CMD, join);
+
+/* demo mode: a crowd joins, then the race runs on its own */
+CA.demoScript(function () {
+  if (STATE === 'idle' || STATE === 'lobby') return Math.random() < 0.6 ? CMD : CA.demoLine();
+  return CA.demoLine();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat Arcade — overlays your Twitch chat actually plays</title>
+<meta name="description" content="Six OBS overlays your chat controls: boss fight, chat race, r/place canvas, raffle wheel, live poll, emote rain. No login, no bot, no monthly fee. One file, one payment.">
+<meta property="og:title" content="Chat Arcade — overlays your Twitch chat actually plays">
+<meta property="og:description" content="Boss fight, chat race, r/place canvas, raffle wheel, poll, emote rain. Drop a link into OBS and your chat is playing in 60 seconds.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;800;900&display=swap');
+*{box-sizing:border-box}
+body{margin:0;font-family:'Outfit',system-ui,sans-serif;color:#eceaff;background:#07060f;
+     -webkit-font-smoothing:antialiased;line-height:1.55}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+
+/* ---------- hero ---------- */
+header{padding:22px 0;display:flex;align-items:center;gap:12px}
+.logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:21px;
+      background:linear-gradient(140deg,#7c5cff,#00e5c0)}
+header b{font-size:20px;font-weight:900;letter-spacing:.01em}
+header nav{margin-left:auto;display:flex;gap:22px;font-size:15px;font-weight:600;opacity:.7}
+header nav a{text-decoration:none}
+header nav a:hover{opacity:1;color:#8dffdc}
+
+.hero{padding:56px 0 40px;background:radial-gradient(120% 80% at 50% -10%,#2a2159 0%,#0d0a1e 55%,#07060f 100%)}
+h1{margin:0 0 18px;font-size:clamp(38px,6vw,64px);line-height:1.03;font-weight:900;letter-spacing:-.02em}
+h1 em{font-style:normal;background:linear-gradient(100deg,#00e5c0,#7c5cff);
+      -webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:20px;max-width:620px;opacity:.78;margin:0 0 26px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-block;padding:15px 28px;border-radius:14px;text-decoration:none;font-weight:800;
+     font-size:17px;color:#0b0818;background:linear-gradient(135deg,#00e5c0,#7c5cff);border:0;cursor:pointer;
+     font-family:inherit}
+.btn.ghost{background:rgba(255,255,255,.07);color:#fff;border:1.5px solid rgba(255,255,255,.16)}
+.btn:hover{filter:brightness(1.08)}
+.micro{font-size:14px;opacity:.5;margin-top:12px}
+
+/* ---------- demo ---------- */
+.demoblock{margin:36px 0 10px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab{padding:9px 16px;border-radius:11px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;
+     color:#cfcbf5;background:rgba(255,255,255,.05);border:1.5px solid rgba(255,255,255,.09)}
+.tab.on{background:rgba(0,229,192,.12);border-color:#00e5c0;color:#fff}
+.screen{aspect-ratio:16/9;border-radius:18px;overflow:hidden;border:1.5px solid rgba(255,255,255,.14);
+        background:#0b0818;position:relative;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.screen iframe{width:100%;height:100%;border:0;display:block}
+.screen::after{content:'LIVE — fake chat is typing';position:absolute;left:14px;top:12px;font-size:11px;
+        font-weight:800;letter-spacing:.14em;opacity:.45;pointer-events:none}
+.demonote{font-size:14.5px;opacity:.55;margin-top:12px;text-align:center}
+
+/* ---------- try it ---------- */
+.try{margin:34px auto 0;max-width:560px;display:flex;gap:10px}
+.try input{flex:1;padding:14px 16px;border-radius:13px;font:inherit;font-size:16px;color:#fff;
+     background:rgba(255,255,255,.055);border:1.5px solid rgba(255,255,255,.13);outline:none}
+.try input:focus{border-color:#7c5cff}
+
+/* ---------- sections ---------- */
+section{padding:64px 0}
+h2{font-size:clamp(27px,3.6vw,38px);font-weight:900;letter-spacing:-.01em;margin:0 0 10px}
+.sub{opacity:.62;font-size:17.5px;margin:0 0 30px;max-width:640px}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.card{padding:22px;border-radius:17px;background:rgba(255,255,255,.04);
+      border:1.5px solid rgba(255,255,255,.08)}
+.card h3{margin:0 0 6px;font-size:19px;font-weight:800}
+.card p{margin:0;font-size:15px;opacity:.66}
+.card .cmd{display:inline-block;margin-bottom:10px;padding:3px 10px;border-radius:8px;font-size:13px;
+      font-weight:800;color:#8dffdc;background:rgba(0,229,192,.10);font-family:ui-monospace,Consolas,monospace}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:44px;align-items:center}
+@media(max-width:760px){.split{grid-template-columns:1fr;gap:26px}}
+.ticks{list-style:none;padding:0;margin:0;font-size:17px}
+.ticks li{padding:9px 0 9px 32px;position:relative}
+.ticks li::before{content:'✓';position:absolute;left:0;top:9px;color:#00e5c0;font-weight:900}
+.ticks li b{color:#fff}
+.crosses li::before{content:'✕';color:#ff5470}
+
+/* ---------- price ---------- */
+.pricebox{max-width:470px;margin:0 auto;padding:34px;border-radius:22px;text-align:center;
+     background:linear-gradient(180deg,rgba(124,92,255,.16),rgba(255,255,255,.03));
+     border:1.5px solid rgba(124,92,255,.35)}
+.price{font-size:60px;font-weight:900;letter-spacing:-.03em;line-height:1}
+.price s{font-size:26px;opacity:.4;font-weight:600;margin-right:10px}
+.pricebox ul{list-style:none;padding:0;margin:22px 0;text-align:left;font-size:16px}
+.pricebox li{padding:6px 0 6px 28px;position:relative;opacity:.85}
+.pricebox li::before{content:'✓';position:absolute;left:0;color:#00e5c0;font-weight:900}
+
+/* ---------- faq ---------- */
+details{padding:16px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+summary{cursor:pointer;font-size:17.5px;font-weight:700;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:'+ ';color:#00e5c0;font-weight:900}
+details[open] summary::before{content:'– '}
+details p{margin:10px 0 0;opacity:.68;font-size:16px;max-width:720px}
+
+footer{padding:40px 0 60px;opacity:.4;font-size:14px;text-align:center;
+       border-top:1px solid rgba(255,255,255,.07)}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="logo">🕹️</div><b>Chat Arcade</b>
+    <nav>
+      <a href="#games">Overlays</a>
+      <a href="#price">Price</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </header>
+</div>
+
+<div class="hero">
+  <div class="wrap">
+    <h1>Your chat is<br><em>watching</em>. Let them<br><em>play</em> instead.</h1>
+    <p class="lede">Six OBS overlays your Twitch chat controls by typing. Paste one link into a
+      Browser Source and they're playing in sixty seconds. No login, no bot account, no monthly fee.</p>
+    <div class="cta">
+      <a class="btn" id="buy-top" href="#price">Get the pack — €12</a>
+      <a class="btn ghost" href="#demo">See it running</a>
+      <a class="btn ghost" id="free" href="#" style="display:none">Or take Emote Rain, free</a>
+    </div>
+    <p class="micro">One payment. Free updates forever. Refund if it doesn't work on your setup.</p>
+
+    <div class="demoblock" id="demo">
+      <div class="tabs" id="tabs"></div>
+      <div class="screen"><iframe id="frame" title="Chat Arcade live demo"></iframe></div>
+      <p class="demonote">That's the real overlay running right now, driven by simulated chat.
+        Your copy has no watermark.</p>
+
+      <div class="try">
+        <input type="text" id="ch" placeholder="your twitch channel — try it on your own chat" spellcheck="false">
+        <button class="btn ghost" id="go">Try it live</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+<section id="games">
+  <h2>Six overlays. One folder.</h2>
+  <p class="sub">Every one of them is a single HTML file you point OBS at. Open it in Notepad if you
+    want — nothing is minified, nothing phones home.</p>
+  <div class="cards">
+    <div class="card"><span class="cmd">!hit</span>
+      <h3>Boss Fight</h3>
+      <p>Chat beats a boss together. Crits, escalating levels, live damage leaderboard.
+         The fastest way to turn dead air into a raid.</p></div>
+    <div class="card"><span class="cmd">!race</span>
+      <h3>Chat Race</h3>
+      <p>Everyone who types gets a lane. Random boosts, photo finish, podium.
+         This is the one that ends up in clips.</p></div>
+    <div class="card"><span class="cmd">!place B7 red</span>
+      <h3>Chat Canvas</h3>
+      <p>r/place on your stream. Chat paints one pixel at a time on a shared grid,
+         and the drawing survives a refresh.</p></div>
+    <div class="card"><span class="cmd">!join</span>
+      <h3>Raffle Wheel</h3>
+      <p>Giveaways that look like a game show. Sub weighting, mod-only draw,
+         one winner, no spreadsheet.</p></div>
+    <div class="card"><span class="cmd">1 · 2 · 3</span>
+      <h3>Live Poll</h3>
+      <p>Chat votes by typing a number. Live bars, one vote each, optional countdown.
+         "What do we play next" solved.</p></div>
+    <div class="card"><span class="cmd">nothing</span>
+      <h3>Emote Rain</h3>
+      <p>Every emote chat posts falls onto your screen and piles up.
+         Enough at once and it becomes an EMOTE STORM.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="split">
+    <div>
+      <h2>Sixty seconds, not an afternoon.</h2>
+      <p class="sub">Most chat-game tools want an account, an OAuth grant, a bot in your channel and
+        €7 a month forever. This is a folder on your drive.</p>
+      <ul class="ticks">
+        <li><b>No login.</b> It reads public chat the same way a viewer does.</li>
+        <li><b>No bot account</b> to create, mod or explain to anyone.</li>
+        <li><b>No server</b> — nothing to go down mid-stream, nothing to pay monthly.</li>
+        <li><b>No account for your viewers.</b> They type in chat. That's it.</li>
+        <li><b>Works offline-ish.</b> Only Twitch chat itself needs the internet.</li>
+      </ul>
+    </div>
+    <div>
+      <ul class="ticks crosses" style="opacity:.72">
+        <li>Sign in with Twitch → approve 9 permissions</li>
+        <li>Invite our bot and mod it</li>
+        <li>€6.99/month, cancel anytime</li>
+        <li>Service unavailable — try again later</li>
+        <li>Upgrade to Pro to change the colour</li>
+      </ul>
+      <p style="font-size:15px;opacity:.5;margin-top:18px">That's the alternative. We think it's silly.</p>
+    </div>
+  </div>
+</section>
+
+<section id="price">
+  <div class="pricebox">
+    <div class="price"><s>€19</s>€12</div>
+    <p style="opacity:.6;margin:8px 0 0;font-size:15px">launch price · one payment · yours forever</p>
+    <ul>
+      <li>All six overlays, full source</li>
+      <li>Visual setup panel — no code needed</li>
+      <li>Every option tweakable (commands, colours, speed, cooldowns)</li>
+      <li>Free updates and new overlays</li>
+      <li>Use on monetised streams and in videos</li>
+      <li>Refund if it doesn't work on your setup</li>
+    </ul>
+    <a class="btn" style="display:block" id="buy" href="#">Get Chat Arcade</a>
+    <p style="opacity:.45;font-size:13.5px;margin:14px 0 0">Instant download · Windows, Mac, Linux · OBS &amp; Streamlabs</p>
+  </div>
+</section>
+
+<section id="faq">
+  <h2>Questions</h2>
+  <details open><summary>Do I have to log in with Twitch?</summary>
+    <p>No. The overlays connect to Twitch's public chat gateway anonymously — exactly the data
+       any viewer in your chat can see. They never ask for a password or a token, and there is no
+       account for you to create anywhere.</p></details>
+  <details><summary>Does it work with Streamlabs / Kick / YouTube?</summary>
+    <p>Streamlabs Desktop and any OBS fork work — it's a standard Browser Source. Chat reading is
+       Twitch-only in v1. YouTube and Kick support are the next thing being built, and updates are
+       free, so buying now gets you those.</p></details>
+  <details><summary>Will it lag my stream?</summary>
+    <p>Each overlay is a small HTML page with no video and no heavy assets. Tick "Shutdown source
+       when not visible" in OBS and it costs you nothing when it's off screen.</p></details>
+  <details><summary>Can my viewers break it?</summary>
+    <p>Every game has a per-viewer cooldown you control, so one person can't spam it. Nothing a
+       viewer types can reach your computer beyond the game itself — the overlay only ever reads text.</p></details>
+  <details><summary>Can I change the commands and colours?</summary>
+    <p>Yes, from the setup panel, without touching code. And if you do want to touch code, the files
+       are plain readable HTML and JavaScript with the options documented at the top.</p></details>
+  <details><summary>What if it doesn't work for me?</summary>
+    <p>Write to me and we'll fix it. If we can't, you get your money back, no argument.</p></details>
+</section>
+
+</div>
+
+<footer>
+  Chat Arcade · not affiliated with Twitch or OBS · <a href="#" id="mail">contact</a>
+</footer>
+
+<script src="config.js"></script>
+<script>
+var DEMOS = [
+  ['Boss Fight',   'boss-fight',   'demo=1&hp=900&cd=2'],
+  ['Chat Race',    'chat-race',    'demo=1&lobby=12&speed=1.6'],
+  ['Chat Canvas',  'chat-canvas',  'demo=1&cd=0&save=0'],
+  ['Raffle Wheel', 'raffle-wheel', 'demo=1&spin=5'],
+  ['Live Poll',    'chat-poll',    'demo=1'],
+  ['Emote Rain',   'emote-rain',   'demo=1&storm=8']
+];
+var tabs = document.getElementById('tabs'), frame = document.getElementById('frame'), cur = 0;
+
+function show(i) {
+  cur = i;
+  [].forEach.call(tabs.children, function (b, j) { b.classList.toggle('on', i === j); });
+  frame.src = 'demo/widgets/' + DEMOS[i][1] + '.html?' + DEMOS[i][2] + '&status=0';
+}
+DEMOS.forEach(function (d, i) {
+  var b = document.createElement('button');
+  b.className = 'tab'; b.textContent = d[0];
+  b.onclick = function () { show(i); };
+  tabs.appendChild(b);
+});
+show(0);
+
+document.getElementById('go').onclick = function () {
+  var ch = document.getElementById('ch').value.trim().toLowerCase()
+             .replace(/^.*twitch\.tv\//, '').replace(/[^a-z0-9_]/g, '');
+  if (!ch) { document.getElementById('ch').focus(); return; }
+  window.open('demo/widgets/' + DEMOS[cur][1] + '.html?channel=' + ch, '_blank');
+};
+document.getElementById('ch').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') document.getElementById('go').click();
+});
+
+/* Links come from config.js, which build.js writes from launch.config.json.
+   Nothing here is hardcoded, so a store URL change is one edit and a rebuild. */
+var C = window.CA_CONFIG || {};
+
+if (C.gumroadUrl) {
+  document.getElementById('buy').href = C.gumroadUrl;
+  document.getElementById('buy-top').href = C.gumroadUrl;
+}
+if (C.itchUrl) {
+  var free = document.getElementById('free');
+  free.href = C.itchUrl;
+  free.style.display = '';
+}
+if (C.supportEmail) {
+  var mail = document.getElementById('mail');
+  mail.href = 'mailto:' + C.supportEmail;
+  mail.textContent = C.supportEmail;
+}
+</script>
+</body>
+</html>

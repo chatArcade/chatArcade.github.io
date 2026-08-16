@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat Arcade — Raffle Wheel</title>
+<link rel="stylesheet" href="../core/chatarcade.css?v=1.1.2">
+<style>
+  #wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+          display: flex; align-items: center; justify-content: center; gap: 46px; }
+
+  .rw-left { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .rw-left h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: .06em;
+                text-shadow: var(--ca-shadow); }
+  .rw-hint { font-size: 19px; font-weight: 700; text-shadow: var(--ca-shadow); }
+  .rw-hint b { color: var(--ca-accent-2); }
+
+  #wheel { display: block; filter: drop-shadow(0 18px 34px rgba(0,0,0,.55)); }
+
+  /* Only this turns. Everything else on the wheel is nailed down. */
+  #needle { transform-origin: 210px 210px;
+            filter: drop-shadow(0 4px 8px rgba(0,0,0,.65)); }
+
+  #slices path { transition: opacity .35s ease; }
+  #slices.rw-decided path { opacity: .28; }
+  #slices.rw-decided path.rw-won { opacity: 1; }
+  #names text { transition: opacity .35s ease; }
+  #names.rw-decided text { opacity: .3; }
+  #names.rw-decided text.rw-won { opacity: 1; }
+
+  .rw-hub { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center;
+            background: #14102b; border: 3px solid rgba(255,255,255,.18);
+            font-size: 15px; font-weight: 900; letter-spacing: .06em; text-align: center; }
+  .rw-wheelbox { position: relative; }
+
+  .rw-list { width: 280px; max-height: 470px; padding: 16px 18px; overflow: hidden; }
+  .rw-list h4 { margin: 0 0 10px; font-size: 13px; letter-spacing: .2em; opacity: .6; font-weight: 700; }
+  .rw-row { display: flex; align-items: center; gap: 9px; padding: 3px 0;
+            font-size: 16px; font-weight: 600; }
+  .rw-row i { width: 12px; height: 12px; border-radius: 3px; flex: none;
+              box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+  .rw-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rw-row.rw-won span::after { content: ' ★'; }
+  .rw-more { font-size: 14px; opacity: .5; padding-top: 6px; }
+
+  .rw-winner { position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+               display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+               background: radial-gradient(60% 60% at 50% 50%, rgba(9,6,22,.92), rgba(9,6,22,.3)); }
+  .rw-winner small { font-size: 24px; letter-spacing: .3em; opacity: .75; font-weight: 700; }
+  .rw-winner h2 { margin: 0; font-size: 84px; font-weight: 900;
+                  text-shadow: 0 0 44px rgba(255,255,255,.35), var(--ca-shadow);
+                  animation: ca-pop .55s ease-out both; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="rw-left">
+    <h1 id="title">RAFFLE</h1>
+    <div class="rw-wheelbox">
+      <svg id="wheel" width="420" height="420" viewBox="0 0 420 420">
+        <g id="slices"></g>
+        <g id="names"></g>
+        <circle cx="210" cy="210" r="204" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="6"/>
+        <g id="needle">
+          <!-- One bar pivoting on the hub: the stub below the centre reads as a
+               counterweight, so the arm looks like a mechanism and not a cheat. -->
+          <rect x="200" y="50" width="20" height="222" rx="10"
+                fill="#07060f" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>
+          <path d="M210 10 L236 62 L184 62 Z"
+                fill="#ffd83b" stroke="#07060f" stroke-width="3" stroke-linejoin="round"/>
+        </g>
+      </svg>
+      <div class="rw-hub" id="hub">WAITING</div>
+    </div>
+    <div class="rw-hint">Type <b id="cmdHint">!join</b> to enter</div>
+  </div>
+
+  <div class="ca-panel rw-list">
+    <h4>ENTRIES · <span id="n">0</span></h4>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script src="../core/chatarcade.js?v=1.1.2"></script>
+<script>
+/* ----------------------------------------------------------
+   RAFFLE WHEEL  (rebuilt)
+
+   The wheel itself never moves. Slices and names are drawn once
+   and stay put; the needle is the only thing that spins, and it
+   lands on the winner's slice. Names are plain horizontal text
+   with no transform on them or on any parent, so there is no
+   angle at which they can end up sideways or upside down.
+
+   Options:
+     ?channel=yourname     required
+     &cmd=!join            entry command             (default !join)
+     &draw=!draw           draw command, mods only   (default !draw)
+     &subonly=0            only subs may enter       (default off)
+     &subweight=2          extra weight for subs     (default 1)
+     &spin=6               spin length in seconds    (default 6)
+     &names=12             hide slice names above this many entries (default 12)
+     &after=clear          what happens once a winner is drawn:
+                             clear  — wipe the wheel, everyone types
+                                      the command again for the next one
+                                      (default: this is what keeps chat playing)
+                             losers — drop only the winner and keep the rest,
+                                      for handing out several prizes from
+                                      one entry list
+                             all    — keep everybody, winner included
+   Streamer keys: D = draw, R = reset entries.
+   ---------------------------------------------------------- */
+var CMD      = CA.opt('cmd', '!join').toLowerCase();
+var DRAWCMD  = CA.opt('draw', '!draw').toLowerCase();
+var SUBONLY  = CA.bool('subonly', false);
+var SUBW     = CA.num('subweight', 1);
+var SPIN     = CA.num('spin', 6);
+var AFTER    = CA.opt('after', 'clear').toLowerCase();
+var NAME_MAX = CA.num('names', 12);
+var LIST_MAX = 15;
+
+var PALETTE = ['#7c5cff', '#00e5c0', '#ff8a1f', '#ff3b6b', '#3b7bff',
+               '#ffd83b', '#3ddc60', '#ff5fbf', '#5ad2ff', '#c9a0ff'];
+
+var CX = 210, CY = 210, R_SLICE = 200, R_NAME = 126;
+var SVG = 'http://www.w3.org/2000/svg';
+
+var entries  = [];      // { id, name, weight, colour, mid }  mid in degrees, 0 = top
+var spinning = false;
+var needleAt = 0;       // degrees the needle has turned in total
+var winnerId = null;
+
+var slices = document.getElementById('slices');
+var names  = document.getElementById('names');
+var needle = document.getElementById('needle');
+var listEl = document.getElementById('list');
+var nEl    = document.getElementById('n');
+var hub    = document.getElementById('hub');
+document.getElementById('cmdHint').textContent = CMD;
+
+/* ---------- geometry ---------- */
+function pointAt(deg, radius) {
+  var a = (deg - 90) * Math.PI / 180;
+  return [CX + radius * Math.cos(a), CY + radius * Math.sin(a)];
+}
+
+function wedge(fromDeg, toDeg) {
+  var s = pointAt(fromDeg, R_SLICE), e = pointAt(toDeg, R_SLICE);
+  var big = (toDeg - fromDeg) > 180 ? 1 : 0;
+  return 'M' + CX + ' ' + CY +
+         ' L' + s[0].toFixed(1) + ' ' + s[1].toFixed(1) +
+         ' A' + R_SLICE + ' ' + R_SLICE + ' 0 ' + big + ' 1 ' +
+         e[0].toFixed(1) + ' ' + e[1].toFixed(1) + ' Z';
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  slices.innerHTML = '';
+  names.innerHTML = '';
+
+  var n = entries.length;
+  if (!n) {
+    var empty = document.createElementNS(SVG, 'circle');
+    empty.setAttribute('cx', CX); empty.setAttribute('cy', CY);
+    empty.setAttribute('r', R_SLICE);
+    empty.setAttribute('fill', 'rgba(255,255,255,.05)');
+    slices.appendChild(empty);
+    if (!spinning) hub.textContent = 'WAITING';
+    return;
+  }
+  if (!spinning) hub.textContent = n + ' IN';
+
+  var total = entries.reduce(function (a, e) { return a + e.weight; }, 0);
+  var from = 0;
+
+  entries.forEach(function (e, i) {
+    var to = from + (e.weight / total) * 360;
+    e.mid = (from + to) / 2;
+    e.colour = PALETTE[i % PALETTE.length];
+
+    var p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', wedge(from, to));
+    p.setAttribute('fill', e.colour);
+    p.setAttribute('stroke', 'rgba(8,6,18,.55)');
+    p.setAttribute('stroke-width', '2');
+    p.dataset.id = e.id;
+    slices.appendChild(p);
+
+    /* Horizontal text. No transform here, none on #names, none on the
+       svg — so this is upright by construction, not by calculation. */
+    if (n <= NAME_MAX) {
+      var xy = pointAt(e.mid, R_NAME);
+      var t = document.createElementNS(SVG, 'text');
+      t.setAttribute('x', xy[0].toFixed(1));
+      t.setAttribute('y', xy[1].toFixed(1));
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('dominant-baseline', 'central');
+      t.setAttribute('font-size', n > 9 ? 12 : 14);
+      t.setAttribute('font-weight', '800');
+      t.setAttribute('fill', '#0b0818');
+      t.setAttribute('paint-order', 'stroke');
+      t.setAttribute('stroke', 'rgba(255,255,255,.6)');
+      t.setAttribute('stroke-width', '3.5');
+      t.setAttribute('stroke-linejoin', 'round');
+      t.dataset.id = e.id;
+      t.textContent = shorten(e.name, n > 9 ? 8 : 10);
+      names.appendChild(t);
+    }
+
+    from = to;
+  });
+}
+
+function shorten(s, max) {
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+function renderList() {
+  nEl.textContent = entries.length;
+  listEl.innerHTML = entries.slice(0, LIST_MAX).map(function (e) {
+    return '<div class="rw-row' + (e.id === winnerId ? ' rw-won' : '') + '">' +
+             '<i style="background:' + e.colour + '"></i>' +
+             '<span style="color:' + e.colour + '">' + CA.esc(e.name) + '</span>' +
+           '</div>';
+  }).join('') +
+  (entries.length > LIST_MAX
+    ? '<div class="rw-more">+ ' + (entries.length - LIST_MAX) + ' more</div>' : '');
+}
+
+/* ---------- entering ---------- */
+CA.onCommand(CMD, function (m) {
+  if (spinning) return;
+  if (SUBONLY && !m.isSub && !m.isMod && !m.isBroadcaster) return;
+  if (entries.some(function (e) { return e.id === m.userId; })) return;
+  entries.push({ id: m.userId, name: m.user, weight: m.isSub ? SUBW : 1, colour: '#fff', mid: 0 });
+  draw();
+  renderList();
+});
+
+CA.onCommand(DRAWCMD, function (m) {
+  if (m.isMod || m.isBroadcaster) spin();
+});
+
+/* ---------- the draw ---------- */
+function spin() {
+  if (spinning || entries.length < 2) return;
+  spinning = true;
+  winnerId = null;
+  hub.textContent = 'SPIN';
+
+  var total = entries.reduce(function (a, e) { return a + e.weight; }, 0);
+  var roll = Math.random() * total, acc = 0, winner = entries[entries.length - 1];
+  for (var i = 0; i < entries.length; i++) {
+    acc += entries[i].weight;
+    if (roll <= acc) { winner = entries[i]; break; }
+  }
+
+  /* Send the needle round a few times and stop it on the winner's slice. */
+  var here = ((needleAt % 360) + 360) % 360;
+  var delta = ((winner.mid - here) % 360 + 360) % 360;
+  needleAt += (5 + Math.floor(Math.random() * 3)) * 360 + delta;
+
+  needle.style.transition = 'transform ' + SPIN + 's cubic-bezier(.12,.72,.12,1)';
+  needle.style.transform = 'rotate(' + needleAt + 'deg)';
+
+  setTimeout(function () { land(winner); }, SPIN * 1000 + 250);
+}
+
+function land(w) {
+  winnerId = w.id;
+  slices.classList.add('rw-decided');
+  names.classList.add('rw-decided');
+  [].forEach.call(slices.children, function (p) {
+    if (p.dataset.id === String(w.id)) p.classList.add('rw-won');
+  });
+  [].forEach.call(names.children, function (t) {
+    if (t.dataset.id === String(w.id)) t.classList.add('rw-won');
+  });
+  hub.textContent = 'WON';
+  renderList();
+
+  var v = CA.el('div', 'rw-winner', document.body);
+  v.innerHTML = '<small>WINNER</small><h2 style="color:' + w.colour + '">' + CA.esc(w.name) + '</h2>';
+
+  setTimeout(function () {
+    v.remove();
+    slices.classList.remove('rw-decided');
+    names.classList.remove('rw-decided');
+
+    /* Default is a clean slate: the next raffle only exists if chat types
+       the command again, which is the whole point of the widget. */
+    if (AFTER === 'losers') {
+      entries = entries.filter(function (e) { return e.id !== w.id; });
+    } else if (AFTER !== 'all') {
+      entries = [];
+    }
+
+    winnerId = null;
+    spinning = false;
+    draw();
+    renderList();
+  }, 6500);
+}
+
+/* ---------- streamer keys ---------- */
+addEventListener('keydown', function (e) {
+  var k = e.key.toLowerCase();
+  if (k === 'd') spin();
+  if (k === 'r') { entries = []; winnerId = null; draw(); renderList(); }
+});
+
+draw();
+renderList();
+
+/* demo mode: viewers pile in, then a mod draws — one draw queued at a time */
+var demoDraw = null;
+CA.demoScript(function () {
+  if (spinning) return CA.demoLine();
+  if (entries.length < 9) return CMD;
+  if (!demoDraw) demoDraw = setTimeout(function () { demoDraw = null; spin(); }, 900);
+  return CA.demoLine();
+});
+</script>
+</body>
+</html>

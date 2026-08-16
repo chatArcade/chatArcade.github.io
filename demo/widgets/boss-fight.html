@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat Arcade — Boss Fight</title>
+<link rel="stylesheet" href="../core/chatarcade.css?v=1.1.2">
+<style>
+  #wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column;
+          align-items: center; justify-content: flex-start; padding: 40px 60px; }
+
+  .bf-name { font-size: 40px; font-weight: 900; letter-spacing: .04em;
+             text-shadow: var(--ca-shadow); margin-bottom: 10px; }
+  .bf-name small { display: block; font-size: 16px; font-weight: 600;
+                   opacity: .7; letter-spacing: .22em; }
+
+  .bf-barwrap { width: min(900px, 92%); height: 42px; border-radius: 999px;
+                background: rgba(8,6,18,.78); border: 3px solid rgba(255,255,255,.16);
+                overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.5); position: relative; }
+  .bf-bar { height: 100%; width: 100%; transform-origin: left center;
+            background: linear-gradient(90deg,#ff3d68,#ff8a3d);
+            transition: transform .28s cubic-bezier(.2,.9,.25,1); }
+  .bf-bar.low { background: linear-gradient(90deg,#ff2b2b,#ffd23d); }
+  .bf-hp { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center;
+           justify-content: center; font-size: 20px; font-weight: 800;
+           text-shadow: 0 2px 6px rgba(0,0,0,.9); letter-spacing: .04em; }
+
+  .bf-boss { margin-top: 26px; font-size: 190px; line-height: 1;
+             filter: drop-shadow(0 18px 30px rgba(0,0,0,.55)); position: relative; }
+  .bf-boss.hit { animation: ca-shake .22s ease; }
+  .bf-boss.dead { animation: bf-die 1.1s ease forwards; }
+  @keyframes bf-die {
+    0%   { transform: scale(1) rotate(0); opacity: 1; }
+    30%  { transform: scale(1.2) rotate(-8deg); }
+    100% { transform: scale(.2) rotate(60deg); opacity: 0; }
+  }
+
+  .bf-dmg { position: absolute; font-weight: 900; font-size: 30px; color: #ffe36e;
+            text-shadow: 0 2px 0 #6b3b00, 0 6px 14px rgba(0,0,0,.6);
+            animation: ca-float-up 1.1s ease-out forwards; pointer-events: none; white-space: nowrap; }
+  .bf-dmg.crit { color: #ff5470; font-size: 46px; }
+
+  .bf-foot { margin-top: auto; display: flex; gap: 14px; align-items: center; }
+  .bf-hint { font-size: 22px; font-weight: 800; letter-spacing: .06em;
+             text-shadow: var(--ca-shadow); }
+  .bf-hint b { color: var(--ca-accent-2); }
+
+  .bf-top { position: absolute; right: 46px; top: 46px; min-width: 240px; padding: 14px 18px; }
+  .bf-top h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .2em; opacity: .6; font-weight: 700; }
+  .bf-top li { display: flex; justify-content: space-between; gap: 14px;
+               font-size: 17px; font-weight: 600; padding: 3px 0; }
+  .bf-top li span:last-child { opacity: .8; font-variant-numeric: tabular-nums; }
+  .bf-top ol { margin: 0; padding: 0; list-style: none; }
+
+  .bf-victory { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column;
+                align-items: center; justify-content: center; gap: 8px; }
+  .bf-victory h1 { margin: 0; font-size: 96px; font-weight: 900; letter-spacing: .04em;
+                   color: #fff; text-shadow: 0 0 40px var(--ca-accent-2), var(--ca-shadow);
+                   animation: ca-pop .5s ease-out both; }
+  .bf-victory p { margin: 0; font-size: 26px; font-weight: 700; opacity: .9; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="bf-name" id="bossName">SLIME KING<small>LEVEL 1</small></div>
+  <div class="bf-barwrap"><div class="bf-bar" id="bar"></div><div class="bf-hp" id="hpText"></div></div>
+  <div class="bf-boss" id="boss">👾</div>
+  <div class="bf-foot"><div class="bf-hint">Type <b id="cmdHint">!hit</b> in chat to attack</div></div>
+</div>
+<div class="ca-panel bf-top" id="topPanel">
+  <h4>TOP DAMAGE</h4>
+  <ol id="topList"></ol>
+</div>
+
+<script src="../core/chatarcade.js?v=1.1.2"></script>
+<script>
+/* ----------------------------------------------------------
+   BOSS FIGHT
+   Chat collectively beats a boss. Every viewer can hit once
+   per cooldown; crits, escalating levels, damage leaderboard.
+
+   Options:
+     ?channel=yourname     required
+     &cmd=!hit             attack command          (default !hit)
+     &hp=500               boss HP at level 1      (default 500)
+     &dmg=10               max damage per hit      (default 10)
+     &cd=8                 per-viewer cooldown (s) (default 8)
+     &crit=8               crit chance %           (default 8)
+     &levels=1             respawn stronger boss   (default on)
+     &board=1              show leaderboard        (default on)
+     &subx=2               damage multiplier for subs (default 2)
+   ---------------------------------------------------------- */
+var CMD   = CA.opt('cmd', '!hit').toLowerCase();
+var BASE  = CA.num('hp', 500);
+var DMG   = CA.num('dmg', 10);
+var CD    = CA.num('cd', 8);
+var CRIT  = CA.num('crit', 8);
+var LEVELS = CA.bool('levels', true);
+var SUBX  = CA.num('subx', 2);
+
+var BOSSES = [
+  ['👾', 'SLIME KING'], ['🐙', 'THE KRAKEN'], ['🤖', 'RUSTBUCKET-9'],
+  ['🐲', 'ANCIENT WYRM'], ['💀', 'BONE TYRANT'], ['👹', 'ONI WARLORD'],
+  ['🦑', 'DEEP HORROR'], ['🛸', 'THE VISITOR']
+];
+
+var level = 1, hp, maxHp, dead = false;
+var scores = Object.create(null);
+
+var boss = document.getElementById('boss');
+var bar = document.getElementById('bar');
+var hpText = document.getElementById('hpText');
+var nameEl = document.getElementById('bossName');
+var topList = document.getElementById('topList');
+document.getElementById('cmdHint').textContent = CMD;
+if (!CA.bool('board', true)) document.getElementById('topPanel').style.display = 'none';
+
+function newBoss() {
+  dead = false;
+  maxHp = Math.round(BASE * Math.pow(1.6, level - 1));
+  hp = maxHp;
+  var b = BOSSES[(level - 1) % BOSSES.length];
+  boss.textContent = b[0];
+  boss.className = 'bf-boss';
+  nameEl.innerHTML = b[1] + '<small>LEVEL ' + level + '</small>';
+  render();
+}
+
+function render() {
+  var pct = CA.clamp(hp / maxHp, 0, 1);
+  bar.style.transform = 'scaleX(' + pct + ')';
+  bar.classList.toggle('low', pct < 0.3);
+  hpText.textContent = Math.max(0, Math.ceil(hp)) + ' / ' + maxHp;
+}
+
+function floatDamage(n, crit, user) {
+  var d = CA.el('div', 'bf-dmg' + (crit ? ' crit' : ''), boss);
+  d.textContent = '-' + n;
+  d.style.left = CA.rand(10, 150) + 'px';
+  d.style.top = CA.rand(20, 130) + 'px';
+  setTimeout(function () { d.remove(); }, 1150);
+}
+
+function renderTop() {
+  var arr = Object.keys(scores).map(function (k) { return [k, scores[k]]; })
+    .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 5);
+  topList.innerHTML = arr.map(function (r, i) {
+    return '<li><span>' + (i + 1) + '. ' + CA.esc(r[0]) + '</span><span>' + r[1] + '</span></li>';
+  }).join('') || '<li><span style="opacity:.45">nobody yet…</span></li>';
+}
+
+function victory() {
+  dead = true;
+  boss.className = 'bf-boss dead';
+  var v = CA.el('div', 'bf-victory', document.body);
+  var best = Object.keys(scores).sort(function (a, b) { return scores[b] - scores[a]; })[0];
+  v.innerHTML = '<h1>CHAT WINS</h1><p>' +
+    (best ? 'MVP: ' + CA.esc(best) + ' — ' + scores[best] + ' dmg' : 'Boss defeated') + '</p>';
+  setTimeout(function () {
+    v.remove();
+    if (LEVELS) { level++; scores = Object.create(null); renderTop(); newBoss(); }
+  }, 5000);
+}
+
+var canHit = CA.cooldown(CD);
+
+CA.onCommand(CMD, function (m) {
+  if (dead || !canHit(m.userId)) return;
+  var crit = Math.random() * 100 < CRIT;
+  var n = Math.max(1, Math.round(CA.rand(DMG * 0.4, DMG) * (crit ? 3 : 1) * (m.isSub ? SUBX : 1)));
+  hp -= n;
+  scores[m.user] = (scores[m.user] || 0) + n;
+  boss.classList.remove('hit');
+  void boss.offsetWidth;
+  boss.classList.add('hit');
+  floatDamage(n, crit, m.user);
+  render();
+  renderTop();
+  if (hp <= 0) victory();
+});
+
+newBoss();
+renderTop();
+
+/* demo mode: chat spams the attack command */
+CA.demoScript(function () { return Math.random() < 0.75 ? CMD : CA.demoLine(); });
+</script>
+</body>
+</html>

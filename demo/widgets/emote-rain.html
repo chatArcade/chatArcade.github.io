@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat Arcade — Emote Rain</title>
+<link rel="stylesheet" href="../core/chatarcade.css?v=1.1.2">
+<style>
+  .er-emote { position: absolute; will-change: transform; pointer-events: none; }
+  .er-emote img { display: block; width: 100%; height: 100%; image-rendering: auto;
+                  filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+  .er-storm {
+    position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+    font-size: 64px; font-weight: 900; letter-spacing: .06em;
+    color: #fff; text-shadow: 0 0 28px var(--ca-accent-2), var(--ca-shadow);
+    animation: ca-pop .45s ease-out both; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div class="ca-stage" id="stage"></div>
+
+<script src="../core/chatarcade.js?v=1.1.2"></script>
+<script>
+/* ----------------------------------------------------------
+   EMOTE RAIN
+   Every emote your chat posts falls onto the screen, bounces
+   once and fades. Enough emotes at once triggers a STORM.
+
+   Options (add to the URL):
+     ?channel=yourname     required
+     &size=110             emote size in px            (default 110)
+     &gravity=1            fall speed multiplier       (default 1)
+     &max=140              max emotes on screen        (default 140)
+     &bounce=1             bounce off the floor        (default on)
+     &storm=12             emotes/5s that fire a storm (default 12, 0=off)
+     &life=9               seconds before fade         (default 9)
+   ---------------------------------------------------------- */
+var stage   = document.getElementById('stage');
+var SIZE    = CA.num('size', 110);
+var GRAV    = CA.num('gravity', 1) * 0.45;
+var MAX     = CA.num('max', 140);
+var BOUNCE  = CA.bool('bounce', true);
+var STORM_N = CA.num('storm', 12);
+var LIFE    = CA.num('life', 9) * 1000;
+
+var W = innerWidth, H = innerHeight;
+addEventListener('resize', function () { W = innerWidth; H = innerHeight; });
+
+var drops = [];
+var recent = [];
+
+function spawn(url, forced) {
+  if (drops.length >= MAX) {
+    var old = drops.shift();
+    old.node.remove();
+  }
+  var s = SIZE * CA.rand(0.82, 1.18);
+  var node = CA.el('div', 'er-emote', stage);
+  node.style.width = node.style.height = s + 'px';
+  var img = CA.el('img', null, node);
+  img.src = url;
+  img.onerror = function () {
+    node.remove();
+    var i = drops.indexOf(drop);
+    if (i > -1) drops.splice(i, 1);
+  };
+
+  var drop = {
+    node: node,
+    x: CA.rand(-s * 0.2, W - s * 0.8),
+    y: -s - CA.rand(0, 240),
+    vx: CA.rand(-0.9, 0.9),
+    vy: CA.rand(0.5, 2.2) * (forced ? 1.6 : 1),
+    rot: CA.rand(-25, 25),
+    vr: CA.rand(-1.4, 1.4),
+    s: s,
+    born: performance.now(),
+    bounced: 0
+  };
+  drops.push(drop);
+}
+
+function step(now) {
+  for (var i = drops.length - 1; i >= 0; i--) {
+    var d = drops[i];
+    d.vy += GRAV;
+    d.x += d.vx;
+    d.y += d.vy;
+    d.rot += d.vr;
+
+    var floor = H - d.s;
+    if (d.y > floor) {
+      if (BOUNCE && d.bounced < 2 && d.vy > 2) {
+        d.y = floor;
+        d.vy *= -0.42;
+        d.vx *= 0.7;
+        d.vr *= 0.5;
+        d.bounced++;
+      } else {
+        d.y = floor;
+        d.vy = 0;
+        d.vx *= 0.86;
+        d.vr = 0;
+      }
+    }
+    if (d.x < -d.s || d.x > W + d.s) { d.node.remove(); drops.splice(i, 1); continue; }
+
+    var age = now - d.born;
+    var fade = age > LIFE ? 1 - (age - LIFE) / 1200 : 1;
+    if (fade <= 0) { d.node.remove(); drops.splice(i, 1); continue; }
+
+    d.node.style.opacity = fade;
+    d.node.style.transform =
+      'translate3d(' + d.x.toFixed(1) + 'px,' + d.y.toFixed(1) + 'px,0) rotate(' + d.rot.toFixed(1) + 'deg)';
+  }
+  requestAnimationFrame(step);
+}
+requestAnimationFrame(step);
+
+/* ---- storm detection: lots of emotes in a short window ---- */
+var storming = false;
+function trackStorm(urls) {
+  if (!STORM_N) return;
+  var now = Date.now();
+  recent.push({ t: now, urls: urls });
+  recent = recent.filter(function (r) { return now - r.t < 5000; });
+  var count = recent.reduce(function (a, r) { return a + r.urls.length; }, 0);
+  if (count >= STORM_N && !storming) fireStorm(urls);
+}
+
+function fireStorm(urls) {
+  storming = true;
+  var banner = CA.el('div', 'er-storm', stage);
+  banner.textContent = 'EMOTE STORM';
+  var pool = recent.reduce(function (a, r) { return a.concat(r.urls); }, []).concat(urls);
+  var n = 0;
+  var burst = setInterval(function () {
+    for (var i = 0; i < 4; i++) spawn(CA.pick(pool), true);
+    if (++n > 18) clearInterval(burst);
+  }, 90);
+  setTimeout(function () { banner.remove(); }, 2600);
+  setTimeout(function () { storming = false; recent = []; }, 9000);
+}
+
+/* ---- chat wiring ------------------------------------------ */
+CA.onMessage(function (m) {
+  if (!m.emotes.length) return;
+  var urls = m.emotes.slice(0, 12).map(function (e) { return e.url; });
+  urls.forEach(function (u) { spawn(u); });
+  trackStorm(urls);
+});
+
+/* ---- demo mode: fake chatters spam emotes ------------------ */
+CA.demoScript(function () { return CA.demoLine(); });
+</script>
+</body>
+</html>
