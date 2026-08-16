@@ -230,11 +230,14 @@
 
   function startDemo() {
     status('DEMO MODE — fake chat', 'ok');
+    /* &demorate=3 makes the fake chat three times busier. Default speed is
+       roughly a 100-viewer channel; crank it to see what a busy one does. */
+    var rate = Math.max(0.2, CA.num('demorate', 1));
     var tick = function () {
       var user = CA.pick(DEMO_NAMES) + ((Math.random() < 0.3) ? ((Math.random() * 90 + 10) | 0) : '');
       var text = demoScript ? demoScript() : CA.demoLine();
       if (text != null) fakeMessage(user, text);
-      setTimeout(tick, CA.rand(220, 900));
+      setTimeout(tick, CA.rand(220, 900) / rate);
     };
     setTimeout(tick, 400);
   }
