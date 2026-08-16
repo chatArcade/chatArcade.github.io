@@ -207,7 +207,9 @@
   function watermark() {
     if (!CA.isDemoBuild) return;
     var w = CA.el('div', 'ca-watermark', document.body);
-    w.innerHTML = '<b>CHAT&nbsp;ARCADE</b><span>' + (global.CA_SITE || 'chatarcade') + '</span>';
+    /* Full domain on purpose: someone watching another streamer reads this
+       and types it from memory. Half a name gets them nowhere. */
+    w.innerHTML = '<b>CHAT&nbsp;ARCADE</b><span>' + (global.CA_SITE || 'chatarcade.app') + '</span>';
   }
 
   /* ---------- demo chatter simulator ----------------------- */
